@@ -4,7 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Soccer Judges</title>
-  <meta name="description" content="Type something in and a panel of AI judges talks it through and scores it out of ten">
+  <meta name="description" content="Type something in and a panel of AI judges talks it through and scores it out of ten.">
+  <meta property="og:title" content="Soccer Judges">
+  <meta property="og:description" content="Type something in and a panel of AI judges talks it through and scores it out of ten.">
   <meta name="theme-color" content="#14213d">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -205,6 +207,7 @@
     .ticket-label { margin: 0; font: 700 13px var(--body); letter-spacing: 0.14em; text-transform: uppercase; }
     .chip { margin-left: 6px; padding: 3px 8px; border: 2px solid var(--ink); border-radius: 999px; font-size: 11px; letter-spacing: 0.06em; }
     .ticket-why { margin: 8px 0 0; max-width: 620px; font-size: 18px; line-height: 1.45; }
+    .ticket-split { margin: 10px 0 0; padding-top: 8px; border-top: 2px dashed rgba(24, 24, 27, 0.25); max-width: 620px; font-size: 16px; font-weight: 700; line-height: 1.4; }
     .ticket-score { font: 800 84px/0.9 var(--display); letter-spacing: -0.05em; }
     .ticket-score small { font-size: 28px; letter-spacing: 0; }
 
@@ -230,6 +233,13 @@
     @media (prefers-reduced-motion: reduce) {
       .figure *, .seat, .scorecard, .ticket { animation: none !important; }
     }
+
+    /* ---------- Examples ---------- */
+    .demo { margin: 28px 0 -8px; padding: 16px 18px; background: #fff4c2; border: 2px solid var(--ink); border-radius: 14px; font-size: 15px; line-height: 1.45; }
+    .demo p { margin: 0; }
+    .demo-list { display: grid; gap: 8px; margin-top: 12px; }
+    .demo-list button { cursor: pointer; text-align: left; font: 15px/1.4 var(--body); color: var(--ink); background: #fff; border: 2px solid #e2cf7d; border-radius: 10px; padding: 9px 12px; }
+    .demo-list button:hover { border-color: var(--ink); }
   </style>
 </head>
 <body>
@@ -256,6 +266,10 @@
   <!-- The box. What gets typed here is sent to the server, never
        straight to the AI, because only the server has the key. -->
   <section class="wrap">
+    <div class="demo">
+      <p><strong>Try an example.</strong> Pick an opinion below, then press <strong>Ask the panel</strong>.</p>
+      <div id="example-list" class="demo-list"></div>
+    </div>
     <div id="cue-card" class="cue">
       <label for="submission" class="cue-label">Send in <span id="submission-label">an opinion about soccer</span></label>
       <textarea id="submission" rows="3" placeholder="Palmer should start ahead of Foden, because..."></textarea>
@@ -284,6 +298,7 @@
       <div>
         <p class="ticket-label"><span id="verdict-label">The verdict</span><span id="verdict-method" class="chip"></span></p>
         <p id="verdict-why" class="ticket-why"></p>
+        <p id="verdict-split" class="ticket-split" hidden></p>
       </div>
       <div id="verdict-number" class="ticket-score"><span id="verdict-score"></span><small>/10</small></div>
     </div>
@@ -612,8 +627,12 @@
       const look = v.score === null ? { label: 'No verdict', look: 'refused' } : { label: 'The verdict', look: '' };
       document.getElementById('ticket').className = `ticket ${look.look}`;
       document.getElementById('verdict-label').textContent = look.label;
-      document.getElementById('verdict-method').textContent = METHOD_NAMES[v.method] || v.method;
+      const methodText = METHOD_NAMES[v.method] || v.method;
+      document.getElementById('verdict-method').textContent = data.recorded ? `${methodText} · Recorded` : methodText;
       document.getElementById('verdict-why').textContent = v.why;
+      const splitEl = document.getElementById('verdict-split');
+      splitEl.textContent = v.split || '';
+      splitEl.hidden = !v.split;
       document.getElementById('verdict-number').hidden = v.score === null;
       verdictEl.hidden = false;
       countUp(document.getElementById('verdict-score'), v.score);
@@ -717,6 +736,24 @@
     box.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) askThePanel();
     });
+
+    fetch('./demo.json', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((demo) => {
+        const list = document.getElementById('example-list');
+        const samples = demo?.topics?.[0]?.samples || [];
+        for (const sample of samples) {
+          const pick = make('button', '', sample.submission);
+          pick.type = 'button';
+          pick.addEventListener('click', () => {
+            box.value = sample.submission;
+            showError('');
+            box.focus();
+          });
+          list.appendChild(pick);
+        }
+      })
+      .catch(() => {});
   </script>
 </body>
 </html>

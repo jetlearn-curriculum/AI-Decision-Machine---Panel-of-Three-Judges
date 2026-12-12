@@ -3,63 +3,103 @@
 // This is the only file that changes if the AI provider or the hosting
 // changes. Everything else in the project asks this file for an answer and
 // never calls an AI itself.
-//
-// Why keep it all in one place? The AI needs a secret key, and anyone who
-// sees the key can use it and run up the bill. A web page cannot keep a
-// secret: every file the browser downloads can be read by whoever opens it.
-// So this file only ever runs on the computer doing the hosting, never in
-// the browser, and the key stays there.
-//
-// Today it uses Gemini, the same as Projects 3 and 4. To use something else,
-// rewrite the inside of askAI below. Keep the shape the same: a prompt goes
-// in, text comes out. Nothing else in the project will notice the change.
 
-const MODEL = process.env.AI_MODEL || 'gemini-3.5-flash-lite';
-const GEMINI_URL = process.env.GEMINI_URL || 'https://generativelanguage.googleapis.com/v1beta/models';
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+import { GoogleGenAI, Type } from '@google/genai';
 
-// Asks once. Returns the answer, or says the AI was too busy to answer.
-async function askOnce(prompt, key) {
-  const res = await fetch(`${GEMINI_URL}/${MODEL}:generateContent`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-    }),
-    // An AI that never answers would leave the page spinning for ever.
-    // Thirty seconds is plenty for a short answer.
-    signal: AbortSignal.timeout(30000),
-  });
-
-  // 429 means our key has asked too many questions this minute.
-  // 500 and 503 mean the AI company's computers are overloaded. That
-  // happens to everyone sometimes, and it usually passes in seconds.
-  if (res.status === 429 || res.status === 500 || res.status === 503) {
-    console.error(`The AI was busy (error ${res.status}): ${(await res.text()).slice(0, 300)}`);
-    return { busy: true };
-  }
-  if (!res.ok) {
-    throw new Error(`The AI answered with error ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  }
-
-  const data = await res.json();
-  const text = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
-  if (!text.trim()) throw new Error('The AI sent back an empty answer.');
-  return { text };
+function resolveModel(raw) {
+  const cleaned = String(raw || '').replace(/^models\//, '').trim();
+  if (!cleaned) return 'gemini-4-hydrogen';
+  if (/^[a-z0-9][a-z0-9.-]*$/i.test(cleaned)) return cleaned.toLowerCase();
+  if (/flash[\s-]*lite/i.test(cleaned)) return 'gemini-3.5-flash-lite';
+  return 'gemini-4-hydrogen';
 }
 
-export async function askAI(prompt) {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) {
-    throw new Error('The GEMINI_API_KEY secret is missing, so the judges cannot think. See the README.');
+const MODEL = resolveModel(process.env.AI_MODEL);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const JUDGE_RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    status: {
+      type: Type.STRING,
+      enum: ['scored', 'refused', 'needs_more'],
+      description: 'Use "scored" when grading the opinion, "refused" when a rule stops you from scoring, or "needs_more" when they need to provide more detail.',
+    },
+    score: {
+      type: Type.INTEGER,
+      description: 'Whole number from 1 to 10 when status is "scored", or 0 when status is "refused" or "needs_more".',
+    },
+    reason: {
+      type: Type.STRING,
+      description: 'In-character explanation: two sentences if scored, or one friendly sentence if refused or asking for more detail.',
+    },
+  },
+  required: ['status', 'reason'],
+};
+
+export function getGeminiApiKey() {
+  return (
+    process.env.GEMINI_API_KEY_2
+    || process.env.GEMINI_API_KEY2
+    || process.env.GEMINI_API_KEY
+    || ''
+  ).trim();
+}
+
+function isRetryable(err) {
+  const status = err?.status ?? err?.code;
+  if (status === 429 || status === 500 || status === 503) return true;
+  const msg = String(err?.message || '');
+  return /\b(429|500|503|RESOURCE_EXHAUSTED|UNAVAILABLE)\b/i.test(msg);
+}
+
+// Asks once. Returns the answer, or says the AI was too busy to answer.
+async function askOnce(prompt, ai, options = {}) {
+  try {
+    const request = {
+      model: MODEL,
+      contents: prompt,
+    };
+    if (options.json) {
+      request.config = {
+        responseMimeType: 'application/json',
+        responseSchema: options.responseSchema || JUDGE_RESPONSE_SCHEMA,
+      };
+    }
+    const response = await ai.models.generateContent(request);
+    const text = (response.text || '').trim();
+    if (!text) throw new Error('The AI sent back an empty answer.');
+    return { text };
+  } catch (err) {
+    if (isRetryable(err)) {
+      console.error(`The AI was busy: ${String(err.message || err).slice(0, 300)}`);
+      return { busy: true };
+    }
+    throw err;
   }
+}
+
+export async function askAI(prompt, options = {}) {
+  const key = getGeminiApiKey();
+  if (!key) {
+    throw new Error('The GEMINI_API_KEY_2 / GEMINI_API_KEY secret is missing, so the judges cannot think. See the README.');
+  }
+
+  const ai = new GoogleGenAI({
+    apiKey: key,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
 
   // A busy AI often frees up a moment later, so try three times, waiting
   // a little longer each time, before giving up.
   const waits = [0, 3000, 8000];
   for (const wait of waits) {
     if (wait) await sleep(wait);
-    const answer = await askOnce(prompt, key);
+    const answer = await askOnce(prompt, ai, options);
     if (!answer.busy) return answer.text;
   }
 

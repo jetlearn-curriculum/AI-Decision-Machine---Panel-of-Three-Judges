@@ -4,7 +4,7 @@
 // verdict. Judges have different characters and different rubrics, so they
 // often disagree. The verdict is how the panel settles it.
 
-import { judgeIt } from './judge.mjs';
+import { explainSplit, judgeIt } from './judge.mjs';
 
 // ---------- Three ways to reach a verdict ----------
 //
@@ -92,5 +92,7 @@ export async function runPanel(config, submission) {
     };
   }
 
-  return { results, verdict: verdict(config.verdict, results.map((r) => r.score)) };
+  const v = verdict(config.verdict, results.map((r) => r.score));
+  const split = explainSplit(results);
+  return { results, verdict: split ? { ...v, split } : v };
 }
