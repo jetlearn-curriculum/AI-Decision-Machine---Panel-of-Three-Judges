@@ -26,6 +26,31 @@ To score custom opinions with live AI judges, attach your Gemini API key:
 
 ---
 
+## GitHub Actions Workflows
+
+The repository includes two automated GitHub Actions workflows located in `.github/workflows/`:
+
+### 1. Full-Stack CI & Cloud Run Deployment (`.github/workflows/deploy.yml`)
+Every push to the `main` branch automatically runs automated verification:
+- **Verification Job:** Runs `npm ci`, `npm run lint` (syntax check), and `npm run build` to ensure the Node.js server and judging logic are valid.
+- **Cloud Run Deployment Job:** If you wish to host your own live full-stack container on Google Cloud Run, configure the following in your GitHub repository under **Settings > Secrets and variables > Actions**:
+  - **Repository Variables (`Variables` tab):**
+    - `GCP_PROJECT_ID`: Your Google Cloud project ID (e.g. `my-gcp-project`). Setting this variable activates the deployment step.
+    - `GCP_REGION`: *(Optional)* Cloud Run region (defaults to `us-central1` if omitted).
+  - **Repository Secrets (`Secrets` tab):**
+    - `GEMINI_API_KEY`: Your Gemini API key, passed to the Cloud Run container so judges can score live submissions.
+    - `GCP_WORKLOAD_IDENTITY_PROVIDER`: Workload Identity Provider resource string (e.g. `projects/123/locations/global/workloadIdentityPools/...`).
+    - `GCP_SERVICE_ACCOUNT`: Email of your Google Cloud service account with Cloud Run Admin permissions.
+
+### 2. Static Demo Deployment to GitHub Pages (`.github/workflows/pages.yml`)
+If you want free web hosting without setting up Google Cloud or API keys, you can deploy the static recorded demo (`./docs`) directly to **GitHub Pages**:
+1. In your GitHub repository, navigate to **Settings > Pages**.
+2. Under **Build and deployment > Source**, select **GitHub Actions**.
+3. Go to the **Actions** tab, select **Deploy Static Demo to GitHub Pages**, and click **Run workflow** (or set repository variable `ENABLE_GITHUB_PAGES=true` to deploy automatically whenever `docs/**` changes).
+4. GitHub Pages will publish the static demo site containing pre-recorded audio and verdicts for all sample opinions.
+
+---
+
 ## What's Included
 
 - **Panel of three AI judges:** Each judge in `config.json` has their own character, voice settings, avatar, and scoring rubric:
@@ -55,7 +80,7 @@ To score custom opinions with live AI judges, attach your Gemini API key:
 | `scripts/ai.mjs` | Server-side Gemini API client using `@google/genai`. Reads `GEMINI_API_KEY_2`, `GEMINI_API_KEY2`, or `GEMINI_API_KEY`. |
 | `docs/` | Static demo assets (`docs/index.html` and `docs/demo.json`) used for offline replay and GitHub Pages. |
 | `Dockerfile` | Production container configuration for deployment. |
-| `.github/workflows/` | GitHub Actions for CI verification (`deploy.yml`) and static demo deployment (`pages.yml`). |
+| `.github/workflows/` | GitHub Actions for CI verification & Cloud Run (`deploy.yml`) and GitHub Pages (`pages.yml`). |
 
 ---
 
